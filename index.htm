@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mess Bazar Order</title>
+  <style>
+    body { font-family: 'Segoe UI', sans-serif; background: #fff0f5; margin: 0; padding: 20px; }
+    h2, h3 { text-align: center; color: #e91e63; }
+    form, .admin-login, .admin-orders { max-width: 600px; margin: 20px auto; background: #fff; padding: 20px; border-radius: 10px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+    label { display: block; margin-top: 15px; }
+    input, select { width: 100%; padding: 10px; margin-top: 5px; border-radius: 5px; border: 1px solid #ccc; }
+    button { margin-top: 20px; padding: 10px 20px; background: #e91e63; color: white; border: none; border-radius: 5px; cursor: pointer; font-size: 16px; }
+    button:hover { background: #d81b60; }
+    .order-table-container { max-height: 400px; overflow-y: auto; margin-top: 15px; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { border: 1px solid #ccc; padding: 8px; text-align: center; }
+    th { background: #e91e63; color: white; position: sticky; top: 0; z-index: 10; }
+    tr:nth-child(even) { background: #f9f9f9; }
+    #summary, #summary30 { margin: 20px auto; text-align: center; font-weight: bold; }
+    .admin-toggle { position: fixed; bottom: 15px; right: 15px; background: #e91e63; width: 30px; height: 30px; border-radius: 50%; color: white; text-align: center; font-size: 22px; cursor: pointer; z-index: 1000; }
+    .order-card { border: 1px solid #ccc; padding: 10px; margin: 10px 0; border-radius: 5px; background: #f9f9f9; }
+    .order-card p { margin: 5px 0; }
+    @media(max-width: 600px) { table { display: none; } .order-card { display: block; } }
+    @media(min-width: 601px) { .order-card { display: none; } }
+  </style>
+</head>
+<body>
+  <h2>Mess Bazar Chicken Biryani Order</h2>
+  <form>
+    <label>নাম:</label><input type="text" id="name">
+    <label>ঠিকানা:</label><input type="text" id="address">
+    <label>মোবাইল নম্বর:</label><input type="tel" id="phone">
+    <label>আপনার এরিয়া:</label>
+    <select id="zone">
+      <option value="">-- এরিয়া নির্বাচন করুন --</option>
+      <option value="চর পাড়া">চর পাড়া</option>
+      <option value="টাউন হল">টাউন হল</option>
+      <option value="আকুয়া">আকুয়া</option>
+    </select>
+    <label>প্যাকেট সংখ্যা:</label><input type="number" id="quantity" value="1" min="1">
+    <p>মোট বিল: <span id="total">85</span> টাকা (প্রতি প্যাকেট ৫৫ + ডেলিভারি ৩০)</p>
+    <button type="button" onclick="submitOrder()">অর্ডার করুন</button>
+  </form>
+  <div class="admin-toggle" onclick="toggleAdmin()">⋯</div>
+  <div class="admin-login" style="display:none">
+    <h3>Admin Login</h3>
+    <input type="password" id="admin-pass" placeholder="Admin Password">
+    <button onclick="checkAdmin()">Login</button>
+    <p id="login-fail" style="color:red"></p>
+  </div>
+  <div class="admin-orders" style="display:none">
+    <h3>আজকের অর্ডারসমূহ</h3>
+    <p id="summary"></p>
+    <div id="zone-tables"></div>
+    <button onclick="clearTodayOrders()" style="background:red">আজকের অর্ডার ক্লিয়ার</button>
+    <hr>
+    <h3>গত ৩০ দিনের অর্ডার হিসেব</h3>
+    <p id="summary30"></p>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+    import { getDatabase, ref, push, onValue, set, get } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDlFmlC4R6dv1l5HCJu5XerAe2OaMnz5-Q",
+      authDomain: "biriyani-orders.firebaseapp.com",
+      databaseURL: "https://biriyani-orders-default-rtdb.firebaseio.com",
+      projectId: "biriyani-orders",
+      storageBucket: "biriyani-orders.appspot.com",
+      messagingSenderId: "547160192342",
+      appId: "1:547160192342:web:0aa471f3884fa7836352f7"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const PRICE = 55, DELIVERY = 30;
+
+    document.getElementById('quantity').addEventListener('input', () => {
+      const qty = parseInt(document.getElementById('quantity').value) || 0;
+      document.getElementById('total').innerText = qty * PRICE + DELIVERY;
+    });
+
+    window.submitOrder = function () {
+      const order = {
+        name: document.getElementById('name').value.trim(),
+        address: document.getElementById('address').value.trim(),
+        phone: document.getElementById('phone').value.trim(),
+        zone: document.getElementById('zone').value,
+        qty: parseInt(document.getElementById('quantity').value),
+        total: parseInt(document.getElementById('quantity').value) * PRICE + DELIVERY,
+        date: new Date().toISOString().split('T')[0],
+        cleared: false,
+        delivered: false
+      };
+      if (!order.name || !order.address || !order.phone || !order.zone || !order.qty) return alert("সব ফিল্ড পূরণ করুন");
+      push(ref(db, 'orders/' + order.date), order).then(() => {
+        const msgHTML = `<html><head><meta charset="UTF-8"><style>body{display:flex;justify-content:center;align-items:center;height:100vh;background:#fff0f5;font-family:'Segoe UI',sans-serif;margin:0}table{border-collapse:collapse;background:white;padding:20px;border-radius:10px;box-shadow:0 0 10px rgba(0,0,0,0.1);font-size:18px}td{padding:10px 20px;text-align:center}</style></head><body><table><tr><td>আপনার অর্ডার কনফার্ম করা হয়েছে।</td></tr><tr><td>আমরা শুধু ময়মনসিংহ সিটির মাঝে ডেলিভারি দেই।</td></tr><tr><td>আপনার এরিয়া সিটির বাইরে হলে কল দিয়ে অর্ডার বাতিল করা হবে।</td></tr></table></body></html>`;
+        window.open("", "_blank").document.write(msgHTML);
+      });
+    };
+
+    window.toggleAdmin = () => document.querySelector('.admin-login').style.display = 'block';
+
+    window.checkAdmin = function () {
+      if (document.getElementById('admin-pass').value === 'admin123') {
+        document.querySelector('.admin-orders').style.display = 'block';
+        document.querySelector('.admin-login').style.display = 'none';
+        showOrders();
+        showLast30DaysSummary();
+      } else {
+        document.getElementById('login-fail').innerText = "Password ভুল!";
+      }
+    };
+
+    window.showOrders = function () {
+      const today = new Date().toISOString().split('T')[0];
+      const ordersRef = ref(db, 'orders/' + today);
+      onValue(ordersRef, (snapshot) => {
+        const data = snapshot.val() || {};
+        const grouped = { "চর পাড়া": [], "টাউন হল": [], "আকুয়া": [] };
+        let totalQty = 0, totalSales = 0;
+
+        Object.entries(data).forEach(([key, o]) => {
+          if (!o.cleared) {
+            totalQty += o.qty;
+            totalSales += o.total;
+            grouped[o.zone]?.push({ ...o, key });
+          }
+        });
+
+        document.getElementById('summary').innerText = `আজ মোট ${totalQty} প্যাকেট বিক্রি হয়েছে, মোট আয় ${totalSales} টাকা`;
+
+        let output = '';
+        for (let zone in grouped) {
+          if (grouped[zone].length) {
+            output += `<h4>${zone}</h4><div class="order-table-container"><table><tr><th>নাম</th><th>ঠিকানা</th><th>মোবাইল</th><th>প্যাকেট</th><th>মোট</th></tr>`;
+            grouped[zone].forEach(o => {
+              output += `<tr><td>${o.name}</td><td>${o.address}</td><td>${o.phone}</td><td>${o.qty}</td><td>${o.total}</td></tr>`;
+              output += `<div class="order-card"><p><strong>নাম:</strong> ${o.name}</p><p><strong>ঠিকানা:</strong> ${o.address}</p><p><strong>মোবাইল:</strong> ${o.phone}</p><p><strong>প্যাকেট:</strong> ${o.qty}</p><p><strong>মোট:</strong> ${o.total} টাকা</p></div>`;
+            });
+            output += '</table></div>';
+          }
+        }
+        document.getElementById('zone-tables').innerHTML = output;
+      });
+    };
+
+    window.clearTodayOrders = function () {
+      if (confirm("আপনি কি নিশ্চিত যে আজকের অর্ডারগুলো ক্লিয়ার করতে চান?")) {
+        const today = new Date().toISOString().split('T')[0];
+        const ordersRef = ref(db, 'orders/' + today);
+        get(ordersRef).then((snapshot) => {
+          const data = snapshot.val() || {};
+          Object.keys(data).forEach(key => {
+            if (!data[key].cleared) set(ref(db, `orders/${today}/${key}`), { ...data[key], cleared: true });
+          });
+        });
+      }
+    };
+
+    window.showLast30DaysSummary = function () {
+      const today = new Date();
+      const startDate = new Date(today.setDate(today.getDate() - 30));
+      const ordersRef = ref(db, 'orders');
+      onValue(ordersRef, (snapshot) => {
+        let totalQty = 0, totalSales = 0;
+        const data = snapshot.val() || {};
+        Object.keys(data).forEach(date => {
+          const currentDate = new Date(date);
+          if (currentDate >= startDate) {
+            Object.values(data[date]).forEach(o => {
+              totalQty += o.qty;
+              totalSales += o.total;
+            });
+          }
+        });
+        document.getElementById('summary30').innerText = `গত ৩০ দিনে মোট ${totalQty} প্যাকেট বিক্রি হয়েছে, মোট আয় ${totalSales} টাকা`;
+      });
+    };
+  </script>
+</body>
+</html>
